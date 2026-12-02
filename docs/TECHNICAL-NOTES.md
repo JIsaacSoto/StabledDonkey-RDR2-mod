@@ -113,10 +113,27 @@ Repeating actions (v0.7.0). Up to v0.6.0 the prompts stayed greyed after each ac
 - So the mod has its own hold prompts (H) with the game's labels (`PLACE_SADDLE` was found by reading every `global.gxt2` key hash with `GET_STRING_FROM_HASH_KEY`), and repeats the scripts:
   - Remove (main horse, slot 0): the bundle next to the player as the stable does (`shop_horse_shop_sp` `func_799`), the tack stripped by category (`func_468`), no saddle horse, saddle slot `-1` and saddle-off flag `1`, the bundle in `Global_1900383.f_393`, `TASK_CARRIABLE(bundle, CARRIABLE_SADDLE_BUNDLE, player, 0, 0)`. The game's "Saddle" prompt then works on any horse, and an abandoned saddle comes back as in the game.
   - Place: the equip branch of `func_153`: bundle deleted, saddle slot `0`, saddle horse, carrying flag 9, and the player's tack read from the inventory (`SLOTID_CARRIED_HORSE_EQUIPMENT` → `SLOTID_HORSE_*`, `func_355`) and applied with `_APPLY_SHOP_ITEM_TO_PED` (`func_696`).
-  - Temp horse (slot 1): first what `func_116(1, 0)` does. It swaps the horse items of `SLOTID_ACTIVE_HORSE` and slot 1 (`0xCE638816`) in the player's inventory (`func_408` → `func_722`: `_INVENTORY_SWAP_INVENTORY_ITEM`, `_INVENTORY_EQUIP_ITEM_WITH_GUID`), the slot data (`Global_40.f_1095.f_1[0/1]`, 436 slots each) and the slot peds (`Global_1900383[0/1]`, 45 slots), sets the active and temp horse, and drops both blips, which `player_horse` makes again (`func_66`). Nothing is written unless every inventory read and check passes. Not done: an empty slot 0 (the game then moves the item, `func_721`) and an animal outside the horse slots (`func_475` would create a new horse).
+  - Temp horse (slot 1): first what `func_116(1, 0)` does. It swaps the horse items of `SLOTID_ACTIVE_HORSE` and slot 1 (`0xCE638816`) in the player's inventory (`func_408` → `func_722`: `_INVENTORY_SWAP_INVENTORY_ITEM`, `_INVENTORY_EQUIP_ITEM_WITH_GUID`), the slot data (`Global_40.f_1095.f_1[0/1]`, 436 slots each) and the slot peds (`Global_1900383[0/1]`, 45 slots), sets the active and temp horse, and drops both blips, which `player_horse` makes again (`func_66`). Nothing is written unless every inventory read and check passes. Not done: an animal outside the horse slots (`func_475` would create a new horse).
+  - Empty slot 0 (v1.0.0, no main horse, for example after selling it): as in `func_408` → `func_721`, the temp horse item is **moved** instead of swapped: `_INVENTORY_MOVE_INVENTORY_ITEM` (`0xDCCAA7C3BFD88862`) with the item guid, the character guid as parent, `SLOTID_ACTIVE_HORSE` and the quantity (`INVENTORY_GET_INVENTORY_ITEM` data[11]). The game does not equip it afterwards. The mod first checks that the item's parent is the character, that it fits `SLOTID_ACTIVE_HORSE` and that the slot is empty, and reads both slots again after the move. Tested in game (2026-11-28): donkey, mule and painted mule.
+  - Weapons on the saddle (v1.0.0): the props of the weapons stowed on the saddle stayed on the animal after Remove. `_DELETE_WEAPON_OBJECTS_ON_HORSE` (`0xD4C6E24D955FF061`) removes them (only the visible objects). `_GET_WEAPON_FROM_HORSE_HOLSTER` (`0xAFFD0CCF31F469B8`) is logged before and after. Tested (2026-11-28): the props go away. In the v1.0.0 regression pass the weapons were not lost after saddling again. Not needed so far: `_ATTACH_WEAPON_TO_HORSE_HOLSTER` (`0x14FF0C2545527F9B`).
 - The globals are checked first: both horse-slot arrays must hold 7 entries (`Global_1136`, `Global_1900383`), else the saddle prompts stay off.
 - No animation: `Interaction_StowSaddle` (`TASK_ANIMAL_INTERACTION`) and `TASK_PLACE_CARRIED_ENTITY_ON_MOUNT` do nothing with the saddle bundle (the task ends at once, status 8).
 - Tested in game (2026-11-27): donkey, mule and painted mule; horse ↔ donkey and horse ↔ painted mule; temp → main with a bonded wild horse; save and load.
+
+## Stable Expansion (v1.0.0, `src/native/ScriptPatch.cpp`)
+
+[Stable Expansion](https://www.nexusmods.com/reddeadredemption2/mods/10721) (1.0.x, closed source) was read from its files and its logs (2026-11-28):
+- Two `.asi` files (`StableExpansion.asi`, `StableExpansionRuntime.asi`). It hooks the script VM and runs its own copies of `shop_horse_shop_sp`, `player_horse` and `camp_shadybelle` (its logs: `shop_interpreter`, `program_capture`, `program_hash`, `program_native_validation`). About 1.2 MB of script bytecode is embedded in the `.rdata` of `StableExpansion.asi`, with SHA-256 hashes of the vanilla programs it validates. It saves its extra horses in its own records.
+- Its stable copy keeps the vanilla kick-out: the three `GET_ENTITY_MODEL(...) == A_C_DONKEY_01` compares. In its `.rdata` there is exactly one cluster of that shape (`03 05 02 35 | 37 <donkey> | 0B | 69`, three within a few dozen bytes).
+- Why v0.8.0 did not reach it: the mod only patches a compare that sits in the same memory region as the stable's marker string (`TF_SHOP_HORSE_KICK_OUT_DONKEY`). The copy runs from another private region, so after Stable Expansion swapped in its copy the rescan left the kick-out untouched.
+
+What the mod does:
+- At startup it looks for `StableExpansion.asi` with `GetModuleHandleW` and logs `Stable Expansion: loaded ...` or `not loaded (vanilla stable)`. Without it, nothing changes.
+- With it (and `StableExpansionCompat=1`), a donkey compare outside the stable's region is also patched, but only if it has the exact kick-out shape (the native call before, `IAND` after), at least three of them sit within `CLUSTER_BYTES` and the opcode table was confirmed by the switch shape. The mule helpers and every other donkey use are left as they are.
+- Each one is logged with its bytes (`Stable Expansion kick-out patched (script copy)`), plus a summary per scan (`kick-out compares seen=..., patched by the compat rule=...`).
+- A variant that also patched the bytecode inside the `.rdata` of `StableExpansion.asi` was built for test3 and dropped: the copies in memory were enough.
+
+Tested in game (2026-11-30, Stable Expansion 1.0.x): the first scan patched the three vanilla compares and the three of the copy. On later loads the copy keeps our patch, so only the vanilla three are seen and patched. The donkey enters the stable; the donkey and the painted mule are stored, taken out and kept on load with their appearance, also beyond the vanilla slot count (a second donkey).
 
 ## Natives and globals used
 
@@ -145,4 +162,6 @@ Repeating actions (v0.7.0). Up to v0.6.0 the prompts stayed greyed after each ac
 | `INVENTORY_GET_GUID_FROM_ITEMID` | `0x886DFD3E185C8A89` |
 | `_INVENTORY_SWAP_INVENTORY_ITEM` / `_INVENTORY_EQUIP_ITEM_WITH_GUID` | `0xF2753D691BCDA314` / `0x734311E2852760D0` |
 | `IS_PED_CARRYING_SOMETHING` | `0xA911EE21EDF69DAF` |
+| `_INVENTORY_MOVE_INVENTORY_ITEM` | `0xDCCAA7C3BFD88862` |
+| `_DELETE_WEAPON_OBJECTS_ON_HORSE` / `_GET_WEAPON_FROM_HORSE_HOLSTER` | `0xD4C6E24D955FF061` / `0xAFFD0CCF31F469B8` |
 | Saddle globals (slot, off flag, bundle, horse slots) | `Global_4189`, `Global_4190`, `Global_1900776`, `Global_1137` (+436), `Global_1900384` (+45) |

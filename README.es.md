@@ -6,7 +6,7 @@
 
 StabledDonkey hace que el burro y la mula funcionen como una raza de caballo más, usando los propios sistemas del juego. No reemplaza sus modelos por caballos ni modifica archivos del juego: todos los cambios se aplican en memoria al arrancar.
 
-## Qué hace (v0.8.0)
+## Qué hace (v1.0.0)
 
 ### Burro
 
@@ -31,7 +31,7 @@ StabledDonkey hace que el burro y la mula funcionen como una raza de caballo má
 
 - **Quitar silla (H, mantener):** fija a tu burro o mula principal para quitarle la silla. La llevas en las manos, como con un caballo, y puedes ponérsela a cualquier caballo con el botón del propio juego.
 - **Ensillar (H, mantener):** con una silla en las manos, junto a tu burro o mula, queda ensillado con tu silla y tus accesorios (los de tu inventario, como en un caballo).
-- **La montura temporal pasa a principal:** ensillar el burro o la mula que es tu montura temporal lo convierte en tu montura principal, y la principal anterior pasa a temporal, como hace el juego con los caballos. Se conserva al cargar la partida.
+- **La montura temporal pasa a principal:** ensillar el burro o la mula que es tu montura temporal lo convierte en tu montura principal, y la principal anterior pasa a temporal, como hace el juego con los caballos. También funciona si no tienes montura principal (por ejemplo, después de venderla). Se conserva al cargar la partida.
 - Los objetos de las alforjas viajan con la silla. Mientras cargas algo no se ofrecen Acariciar, Cepillar ni Alimentar.
 - **Carga:** se pueden subir pieles y cadáveres de animales al burro o la mula, varios a la vez, como en un caballo.
 - Los textos de los botones son los del propio juego ("Quitar silla" y "Ensillar").
@@ -46,14 +46,22 @@ Desactivado por defecto (`SuperDonkMode=0`). Al activarlo, el burro o la mula qu
 - El menú TAB y "Mostrar información" muestran las estadísticas mejoradas. El establo y `Personaje → Caballo` muestran las originales de la raza.
 - Las bonificaciones de la silla se suman encima, como en cualquier caballo.
 
+### Stable Expansion
+
+StabledDonkey detecta [Stable Expansion](https://www.nexusmods.com/reddeadredemption2/mods/10721) por sí solo y se adapta. Con el establo original no cambia nada.
+
+- Stable Expansion usa sus propias copias de los scripts del establo, y esas copias siguen echando al burro en la entrada. El mod también deja pasar al burro por ellas (`StableExpansionCompat=1`).
+- Probado con Stable Expansion 1.0.x: el burro y la mula pintada se guardan y se recuperan, con su aspecto, también por encima del número de huecos del establo original (un segundo burro).
+- Stable Expansion guarda sus caballos extra en sus propios archivos y su página avisa sobre mods del mismo tipo. Haz una copia de toda tu carpeta de partidas antes de probar los dos juntos.
+
 ## Limitaciones conocidas
 
-- En el establo, el título de las dos mulas dice "Burro": el juego no tiene un item de catálogo para las mulas y el mod les da el del burro. La raza sí dice "Mula".
+- En el establo, el título de las dos mulas dice "Burro": el juego no tiene un item de catálogo para las mulas, el mod les da el del burro y el establo muestra como título el nombre del item. La raza sí dice "Mula". Cambiar solo el título de las mulas obligaría a enganchar el código de la interfaz del juego, y el mod lo evita.
 - El cepillo del menú TAB sale gris en burro y mula (en el caballo funciona); usa "Cepillar" montado.
-- No se puede ensillar en el campo un burro o una mula que no sea ni tu montura principal ni la temporal (habría que crear un caballo nuevo en tu partida). Tampoco tu burro o mula temporal si no tienes montura principal, por ejemplo después de venderla. En los dos casos, guárdalo en el establo y ensíllalo ahí.
+- No se puede ensillar en el campo un burro o una mula que no sea ni tu montura principal ni la temporal (habría que crear un caballo nuevo en tu partida). Guárdalo en el establo y ensíllalo ahí.
 - En "Mostrar información", el campo de pelaje del burro y la mula muestra el texto `~lp~` (no tienen texto de pelaje en el juego). Es solo estético.
 - SuperDonkMode no puede subir la salud ni la energía del burro (ver arriba).
-- Compatibilidad con Stable Expansion: no probada.
+- Con Stable Expansion, no está probado desinstalar cualquiera de los dos mods con un burro o una mula en uno de sus huecos extra.
 
 ## Requisitos
 
@@ -101,6 +109,7 @@ El mod no modifica archivos del juego. Lo único que queda en tu partida es lo q
 | `SaddlePrompts` | `1` | Botones del mod "Quitar silla" y "Ensillar" en el burro y las mulas. |
 | `SaddleInput` | `INPUT_SADDLE_TRANSFER` (H) | Control de los dos botones de silla (mantener). |
 | `SaddleTempHorse` | `1` | Ensillar tu burro o mula temporal lo convierte en montura principal (0 = solo tu montura principal). |
+| `StableExpansionCompat` | `1` | Con Stable Expansion instalado, deja entrar también al burro en su establo (0 = ignorarlo). |
 | `SuperDonkMode` | `0` | Mejora de estadísticas del burro y las mulas que montas (1 = activado). |
 | `SuperDonkHealth` / `SuperDonkStamina` | `6` / `4` | Rango de salud y energía (0–9; el establo muestra rango + 1). Por defecto: Turkmeno bayo oscuro. Solo mulas. `-1` = sin cambios. |
 | `SuperDonkSpeed` / `SuperDonkAcceleration` | `5` / `5` | Rango de velocidad y aceleración (0–9). Por defecto: Árabe blanco. `-1` = sin cambios. |
@@ -124,7 +133,7 @@ El resultado es `build/Release/StabledDonkey.asi`.
 Resumen; el detalle está en [docs/NOTAS-TECNICAS.md](docs/NOTAS-TECNICAS.md) ([English](docs/TECHNICAL-NOTES.md)).
 
 - `src/native/ModelInfoPatch.cpp`: escribe en los datos del modelo del burro y de las mulas, en memoria, los valores del caballo (tipo de animal y otros campos). Los offsets se descubren comparando burro, mula y caballo.
-- `src/native/ScriptPatch.cpp`: quita de los scripts cargados (`player_horse`, `shop_horse_shop_sp`) las comprobaciones explícitas "¿es un burro / una mula?" y da a las dos mulas un item de catálogo para el establo. Respeta los datos de raza y catálogo que el juego usa para guardar y restaurar a los animales.
+- `src/native/ScriptPatch.cpp`: quita de los scripts cargados (`player_horse`, `shop_horse_shop_sp`) las comprobaciones explícitas "¿es un burro / una mula?" y da a las dos mulas un item de catálogo para el establo. Respeta los datos de raza y catálogo que el juego usa para guardar y restaurar a los animales. Con Stable Expansion quita también la comprobación del burro de sus copias del script del establo.
 - `src/native/CarePrompts.cpp`: los botones de cuidado. Cepillar y alimentar lanzan la misma secuencia de uso de objetos del juego.
 - `src/native/SaddlePrompts.cpp`: los botones "Quitar silla" y "Ensillar". Repiten lo que hacen los scripts del juego al quitar o poner una silla, incluido el cambio entre montura temporal y principal.
 - `src/native/SuperDonk.cpp`: SuperDonkMode, la mejora opcional de estadísticas.
@@ -145,4 +154,4 @@ El mod escribe `StabledDonkey.log` en la carpeta del juego. Se reinicia en cada 
 
 ## Licencia
 
-Este proyecto aún no incluye una licencia de reutilización. Todos los derechos del código fuente quedan reservados por su autor mientras no se publique una licencia explícita. Los componentes externos conservan sus propias condiciones.
+Todos los derechos reservados, uso personal permitido: puedes usar StabledDonkey para jugar, pero no redistribuirlo, y las versiones modificadas necesitan el consentimiento del autor. Ver [LICENSE.md](LICENSE.md). Los componentes externos conservan sus propias condiciones.

@@ -6,7 +6,7 @@
 
 StabledDonkey makes the donkey and the mule work like any other horse breed, using the game's own systems. It does not replace their models with horses or modify any game files: every change is applied in memory at startup.
 
-## What it does (v0.8.0)
+## What it does (v1.0.0)
 
 ### Donkey
 
@@ -31,7 +31,7 @@ StabledDonkey makes the donkey and the mule work like any other horse breed, usi
 
 - **Remove Saddle (H, hold):** lock on to your main donkey or mule to take its saddle off. You carry it in your hands, as with a horse, and can put it on any horse with the game's own prompt.
 - **Saddle (H, hold):** with a saddle in your hands, next to your donkey or mule, it is saddled with your saddle and tack (the ones in your inventory, as on a horse).
-- **Temp horse becomes main:** saddling the donkey or mule that is your temp horse makes it your main horse, and the previous main horse becomes the temp horse, as the game does with horses. It is kept on save load.
+- **Temp horse becomes main:** saddling the donkey or mule that is your temp horse makes it your main horse, and the previous main horse becomes the temp horse, as the game does with horses. It also works when you have no main horse (for example after selling it). It is kept on save load.
 - The saddlebag items travel with the saddle. While you carry something, Pat, Brush and Feed are not offered.
 - **Stowing:** pelts and carcasses can be stowed on the donkey or mule, several at once, as on a horse.
 - The prompt texts are the game's own ("Remove Saddle" and "Saddle").
@@ -46,14 +46,22 @@ Off by default (`SuperDonkMode=0`). When on, the donkey or mule you ride gets be
 - The TAB wheel and "Show Info" show the boosted stats. The stable and `Player → Horse` show the breed's original stats.
 - Saddle bonuses still add on top, as on any horse.
 
+### Stable Expansion
+
+StabledDonkey detects [Stable Expansion](https://www.nexusmods.com/reddeadredemption2/mods/10721) on its own and adapts to it. With the vanilla stable nothing changes.
+
+- Stable Expansion runs its own copies of the stable scripts, and those copies still turn the donkey away at the entrance. The mod also lets the donkey in through them (`StableExpansionCompat=1`).
+- Tested with Stable Expansion 1.0.x: the donkey and the painted mule can be stored and taken out, with their appearance, also beyond the vanilla number of stable slots (a second donkey).
+- Stable Expansion stores its extra horses in its own files and its page warns about mods of the same kind. Back up your whole save folder before trying both together.
+
 ## Known limitations
 
-- In the stable, the title of both mules is the donkey's: the game has no catalog item for mules, so the mod gives them the donkey's. Their breed is still shown as mule.
+- In the stable, the title of both mules is the donkey's: the game has no catalog item for mules, so the mod gives them the donkey's, and the stable shows the item's name as the title. Their breed is still shown as mule. Changing only the mules' title would mean hooking the game's interface code, which the mod avoids.
 - The TAB-wheel brush is greyed out on donkeys and mules (it works on horses); use the mounted Brush instead.
-- A donkey or mule that is neither your main nor your temp horse cannot be saddled in the field (it would mean creating a new horse in your save). Neither can your temp donkey or mule when you have no main horse, for example after selling it. In both cases, store it in the stable and saddle it there.
+- A donkey or mule that is neither your main nor your temp horse cannot be saddled in the field (it would mean creating a new horse in your save). Store it in the stable and saddle it there.
 - In "Show Info", the coat field of the donkey and the mule shows the text `~lp~` (the game has no coat text for them). It is cosmetic only.
 - SuperDonkMode cannot raise the donkey's health or stamina (see above).
-- Stable Expansion compatibility: not tested.
+- With Stable Expansion, uninstalling either mod while a donkey or mule is in one of its extra slots is not tested.
 
 ## Requirements
 
@@ -101,6 +109,7 @@ The mod does not modify game files. The only thing left in your save is what the
 | `SaddlePrompts` | `1` | The mod's Remove Saddle and Saddle prompts on the donkey and mules. |
 | `SaddleInput` | `INPUT_SADDLE_TRANSFER` (H) | Control for both saddle prompts (hold). |
 | `SaddleTempHorse` | `1` | Saddling your temp donkey or mule makes it your main horse (0 = only your main horse). |
+| `StableExpansionCompat` | `1` | With Stable Expansion installed, also lets the donkey into its stable (0 = ignore it). |
 | `SuperDonkMode` | `0` | Stat boost for the donkey and mules you ride (1 = on). |
 | `SuperDonkHealth` / `SuperDonkStamina` | `6` / `4` | Health and stamina rank (0–9; the stable shows rank + 1). Default: Dark Bay Turkoman. Mules only. `-1` = unchanged. |
 | `SuperDonkSpeed` / `SuperDonkAcceleration` | `5` / `5` | Speed and acceleration rank (0–9). Default: White Arabian. `-1` = unchanged. |
@@ -124,7 +133,7 @@ The output is `build/Release/StabledDonkey.asi`.
 Summary; the details are in [docs/TECHNICAL-NOTES.md](docs/TECHNICAL-NOTES.md) ([español](docs/NOTAS-TECNICAS.md)).
 
 - `src/native/ModelInfoPatch.cpp`: writes the horse values (animal type and other fields) into the in-memory model data of the donkey and the mules. The offsets are discovered by comparing donkey, mule and horse.
-- `src/native/ScriptPatch.cpp`: removes the explicit "is it a donkey / a mule?" checks from the loaded scripts (`player_horse`, `shop_horse_shop_sp`) and maps both mules to a catalog item for the stable. It keeps the breed and catalog data the game uses to save and restore the animals.
+- `src/native/ScriptPatch.cpp`: removes the explicit "is it a donkey / a mule?" checks from the loaded scripts (`player_horse`, `shop_horse_shop_sp`) and maps both mules to a catalog item for the stable. It keeps the breed and catalog data the game uses to save and restore the animals. With Stable Expansion it also removes the donkey check from its copies of the stable script.
 - `src/native/CarePrompts.cpp`: the care prompts. Brush and feed start the game's own item-use sequence.
 - `src/native/SaddlePrompts.cpp`: the Remove Saddle and Saddle prompts. They repeat what the game's scripts do when a saddle comes off or goes on, including swapping the temp and the main horse.
 - `src/native/SuperDonk.cpp`: SuperDonkMode, the optional stat boost.
@@ -145,4 +154,4 @@ The mod writes `StabledDonkey.log` in the game folder. It is reset on every star
 
 ## License
 
-This project does not include a reuse license yet. All rights to the source code are reserved by its author until an explicit license is published. External components keep their own terms.
+All rights reserved, personal use allowed: you may use StabledDonkey for your own play, but not redistribute it, and modified versions need the author's consent. See [LICENSE.md](LICENSE.md). External components keep their own terms.

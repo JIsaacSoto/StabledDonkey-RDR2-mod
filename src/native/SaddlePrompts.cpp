@@ -37,7 +37,8 @@
 //     tack (inventory SLOTID_HORSE_*, func_355) applied to the animal. On the
 //     temp horse (slot 1) the two horse slots are swapped first, as func_116
 //     does: slot data, slot peds, and the horse items in the player's
-//     inventory (func_408), then active / temp horse.
+//     inventory (func_408: swapped, or moved when there is no main horse),
+//     then active / temp horse.
 namespace StabledDonkey::SaddlePrompts
 {
     namespace
@@ -88,6 +89,8 @@ namespace StabledDonkey::SaddlePrompts
         constexpr uint64_t NATIVE_DOES_BLIP_EXIST = 0xCD82FA174080B3B1;
         constexpr uint64_t NATIVE_REMOVE_BLIP = 0xF2C3C9DA47AAA54A;
         constexpr uint64_t NATIVE_SET_SCRIPT_CAN_REMOVE_BLIPS = 0x8ABD939C2E5D00ED;
+        constexpr uint64_t NATIVE_GET_WEAPON_FROM_HORSE_HOLSTER = 0xAFFD0CCF31F469B8;
+        constexpr uint64_t NATIVE_DELETE_WEAPON_OBJECTS_ON_HORSE = 0xD4C6E24D955FF061;
         // Inventory (player_horse func_330 / func_81 / func_719 / func_722 / func_918).
         constexpr uint64_t NATIVE_INVENTORY_IS_USING_BACKUP = 0x7C7E4AB748EA3B07;
         constexpr uint64_t NATIVE_INVENTORY_GET_GUID_FROM_ITEMID = 0x886DFD3E185C8A89;
@@ -99,6 +102,7 @@ namespace StabledDonkey::SaddlePrompts
         constexpr uint64_t NATIVE_INVENTORY_IS_GUID_VALID = 0xB881CA836CC4B6D4;
         constexpr uint64_t NATIVE_INVENTORY_FITS_SLOT_ID = 0x780C5B9AE2819807;
         constexpr uint64_t NATIVE_INVENTORY_SWAP_ITEM = 0xF2753D691BCDA314;
+        constexpr uint64_t NATIVE_INVENTORY_MOVE_ITEM = 0xDCCAA7C3BFD88862;
         constexpr uint64_t NATIVE_INVENTORY_EQUIP_ITEM_WITH_GUID = 0x734311E2852760D0;
 
         // Script globals (1491.50 decompiled scripts). Ints are the low 32
@@ -306,9 +310,62 @@ namespace StabledDonkey::SaddlePrompts
                           static_cast<uint32_t>(data.v[4]), static_cast<uint32_t>(data.v[9]), data.v[10]);
         }
 
-        // func_408 -> func_722: swaps the horse items of slots 0 and 1 in the
-        // player's inventory. Reads and checks everything first; nothing is
-        // written unless every check passes. Returns true once swapped.
+        // func_408 -> func_721 with an empty slot 0 (no main horse, e.g. it
+        // was sold): moves the temp horse item into SLOTID_ACTIVE_HORSE under
+        // the same parent (the character), with its quantity
+        // (INVENTORY_GET_INVENTORY_ITEM data[11], func_670). Vanilla does not
+        // equip it afterwards (bParam9 = 0).
+        bool MoveTempHorseItem(int inventory, const Guid &character, const Guid &temp, const ItemData &tempData)
+        {
+            Guid parent;
+            for (int i = 0; i < 4; ++i)
+                parent.v[i] = tempData.v[5 + i];
+            if (!(parent == character))
+            {
+                Log("Saddle: move refused, temp horse item parent %s is not the character", GuidText(parent).c_str());
+                return false;
+            }
+            const Hash tempItem = static_cast<Hash>(tempData.v[4]);
+            if (!invoke<BOOL>(NATIVE_INVENTORY_FITS_SLOT_ID, tempItem, SLOTID_ACTIVE_HORSE))
+            {
+                Log("Saddle: move refused, item does not fit the main horse slot");
+                return false;
+            }
+            ItemData quantityData;
+            Guid item = temp;
+            int quantity = 0;
+            if (invoke<BOOL>(NATIVE_INVENTORY_GET_INVENTORY_ITEM, inventory, item.v, quantityData.v, TRUE))
+                quantity = static_cast<int>(static_cast<uint32_t>(quantityData.v[11]));
+            Log("Saddle: moving temp horse item to the main horse slot (quantity read=%d)", quantity);
+            if (quantity <= 0)
+                quantity = 1;
+            Guid moved;
+            if (!invoke<BOOL>(NATIVE_INVENTORY_MOVE_ITEM, inventory, item.v, parent.v, SLOTID_ACTIVE_HORSE, quantity,
+                              moved.v))
+            {
+                Log("Saddle: move failed (_INVENTORY_MOVE_INVENTORY_ITEM), nothing changed");
+                return false;
+            }
+            Guid newMain, newTemp;
+            ItemData newMainData, newTempData;
+            const bool okMain = HorseItem(inventory, character, SLOTID_ACTIVE_HORSE, newMain, newMainData);
+            const bool okTemp = HorseItem(inventory, character, SLOTID_TEMP_HORSE, newTemp, newTempData);
+            Log("Saddle: horse items after move (new guid %s): %s | %s", GuidText(moved).c_str(),
+                okMain ? HorseItemText("main", newMain, newMainData).c_str() : "main missing",
+                okTemp ? HorseItemText("temp", newTemp, newTempData).c_str() : "temp missing");
+            if (!okMain)
+            {
+                Log("Saddle: move reported success but the main horse slot is still empty");
+                return false;
+            }
+            return true;
+        }
+
+        // func_408: the temp horse item goes to slot 0 in the player's
+        // inventory: swapped with the main horse item (func_722) or, with no
+        // main horse item, moved (func_721). Reads and checks everything
+        // first; nothing is written unless every check passes. Returns true
+        // once done.
         bool SwapHorseItems()
         {
             const int inventory = InventoryId();
@@ -325,9 +382,31 @@ namespace StabledDonkey::SaddlePrompts
             Log("Saddle: horse items (inventory %d, character %s): %s | %s", inventory, GuidText(character).c_str(),
                 hasMain ? HorseItemText("main", main, mainData).c_str() : "main missing",
                 hasTemp ? HorseItemText("temp", temp, tempData).c_str() : "temp missing");
-            if (!hasMain || !hasTemp || main == temp)
+            if (!hasTemp)
             {
-                Log("Saddle: swap refused, horse items not found");
+                Log("Saddle: swap refused, temp horse item not found");
+                return false;
+            }
+            if (static_cast<uint32_t>(tempData.v[9]) != SLOTID_TEMP_HORSE)
+            {
+                Log("Saddle: swap refused, unexpected temp item slot");
+                return false;
+            }
+            if (!hasMain)
+            {
+                Guid parent = character;
+                const int mainCount =
+                    invoke<int>(NATIVE_INVENTORY_GET_CHILDREN_IN_SLOT_COUNT, inventory, parent.v, SLOTID_ACTIVE_HORSE);
+                if (mainCount != 0)
+                {
+                    Log("Saddle: swap refused, main horse slot holds %d items but none was read", mainCount);
+                    return false;
+                }
+                return MoveTempHorseItem(inventory, character, temp, tempData);
+            }
+            if (main == temp)
+            {
+                Log("Saddle: swap refused, same horse item in both slots");
                 return false;
             }
             if (static_cast<uint32_t>(mainData.v[9]) != SLOTID_ACTIVE_HORSE ||
@@ -389,7 +468,10 @@ namespace StabledDonkey::SaddlePrompts
             const Player id = PLAYER::PLAYER_ID();
             const Ped main = SlotPed(0), temp = SlotPed(1);
             invoke<Void>(NATIVE_SET_PED_ACTIVE_PLAYER_HORSE, id, main);
-            invoke<BOOL>(NATIVE_SET_PED_AS_TEMP_PLAYER_HORSE, id, temp);
+            if (temp && ENTITY::DOES_ENTITY_EXIST(temp))
+                invoke<BOOL>(NATIVE_SET_PED_AS_TEMP_PLAYER_HORSE, id, temp);
+            else if (invoke<Ped>(NATIVE_GET_TEMP_PLAYER_HORSE, id) == main)
+                invoke<BOOL>(NATIVE_SET_PED_AS_TEMP_PLAYER_HORSE, id, 0); // no old main horse: no temp horse
             WriteGlobal(G_SADDLE_MOVED, 1);
             Log("Saddle: temp horse promoted: main=%d (model=0x%08X) temp=%d (model=0x%08X) active=%d temp_native=%d",
                 main, ENTITY::GET_ENTITY_MODEL(main), temp, temp ? ENTITY::GET_ENTITY_MODEL(temp) : 0,
@@ -557,6 +639,14 @@ namespace StabledDonkey::SaddlePrompts
             g_tackWorn = before;
             g_tackPed = target;
 
+            // Long arms stored on the saddle stay drawn on the animal after
+            // the tack goes; drop only the visible weapon props (the weapons
+            // stay in the inventory). On horses the engine does this.
+            const Hash holstered = invoke<Hash>(NATIVE_GET_WEAPON_FROM_HORSE_HOLSTER, target);
+            invoke<Void>(NATIVE_DELETE_WEAPON_OBJECTS_ON_HORSE, target);
+            Log("Saddle: weapon props on the animal removed (first holster weapon before=0x%08X after=0x%08X)",
+                holstered, invoke<Hash>(NATIVE_GET_WEAPON_FROM_HORSE_HOLSTER, target));
+
             const Player id = PLAYER::PLAYER_ID();
             invoke<Void>(NATIVE_SET_PED_CONFIG_FLAG, target, PCF_CORPSE_IS_PERSISTENT, TRUE);
             WriteGlobal(G_SADDLE_BUNDLE, bundle);
@@ -612,9 +702,11 @@ namespace StabledDonkey::SaddlePrompts
             for (Hash item : tack)
                 invoke<Void>(NATIVE_APPLY_SHOP_ITEM_TO_PED, target, item, FALSE, FALSE, FALSE);
             UpdateVariation(target);
-            Log("Saddle: placed on model=0x%08X ped=%d tack from %s=%s (inventory=%s, worn before=%s)",
+            Log("Saddle: placed on model=0x%08X ped=%d tack from %s=%s (inventory=%s, worn before=%s) "
+                "first holster weapon=0x%08X",
                 ENTITY::GET_ENTITY_MODEL(target), target, source, ItemList(tack).c_str(),
-                ItemList(inventoryTack).c_str(), g_tackPed == target ? ItemList(g_tackWorn).c_str() : "-");
+                ItemList(inventoryTack).c_str(), g_tackPed == target ? ItemList(g_tackWorn).c_str() : "-",
+                invoke<Hash>(NATIVE_GET_WEAPON_FROM_HORSE_HOLSTER, target));
         }
 
         void Finish(ULONGLONG now)
@@ -687,14 +779,13 @@ namespace StabledDonkey::SaddlePrompts
         }
 
         // Main horse (slot 0) and, with SaddleTempHorse, the temp horse
-        // (slot 1), when they are a donkey / mule. The temp horse only while
-        // there is a main horse to swap with: with an empty slot 0 (main
-        // horse sold) vanilla moves the horse item instead, not supported.
+        // (slot 1), when they are a donkey / mule. Saddling the temp horse
+        // swaps it with the main horse, or moves it to slot 0 when there is
+        // no main horse (e.g. it was sold), as vanilla func_408 does.
         const Ped mainHorse = SlotPed(0);
         const Ped tempHorse = SlotPed(1);
         const bool mainOk = IsSupportedAnimal(mainHorse);
-        const bool tempOk = g_config.saddleTempHorse && mainHorse && ENTITY::DOES_ENTITY_EXIST(mainHorse) &&
-                            IsSupportedAnimal(tempHorse);
+        const bool tempOk = g_config.saddleTempHorse && IsSupportedAnimal(tempHorse);
         if (!mainOk && !tempOk)
         {
             Show(g_remove, false);

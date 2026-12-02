@@ -14,7 +14,7 @@ namespace StabledDonkey
 {
     namespace
     {
-        constexpr const char *VERSION = "0.8.0";
+        constexpr const char *VERSION = "1.0.0";
         constexpr DWORD TICK_MS = 100;
 
         HMODULE g_module = nullptr;

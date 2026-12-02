@@ -59,6 +59,12 @@ namespace StabledDonkey
         // inventory are swapped).
         bool saddleTempHorse = true;
 
+        // Stable Expansion (Nexus 10721) runs its own copies of the stable
+        // and horse scripts. When it is loaded, also patch the stable's donkey
+        // kick-out in its copies (exact bytecode shape, three together,
+        // outside the vanilla stable's memory). false = ignore it.
+        bool stableExpansionCompat = true;
+
         // SuperDonkMode: optional boost of the base attribute ranks of the
         // donkey / mule the player rides (internal ranks, as the natives take
         // them; the stable shows every stat as rank + 1 out of 10). -1 leaves
