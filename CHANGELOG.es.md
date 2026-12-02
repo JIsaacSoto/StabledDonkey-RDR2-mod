@@ -2,6 +2,29 @@
 
 [English](CHANGELOG.md) | **Español**
 
+## v1.0.0 — 2026-11-30
+
+Compatibilidad con Stable Expansion, la montura temporal pasa a principal también sin montura principal, y licencia.
+
+### Añadido
+
+- **Compatibilidad con Stable Expansion** ([Nexus 10721](https://www.nexusmods.com/reddeadredemption2/mods/10721)), detectado automáticamente. Stable Expansion usa sus propias copias de los scripts del establo, que seguían echando al burro. Cuando `StableExpansion.asi` está cargado, el mod quita también la comprobación del burro de esas copias. Con el establo original no cambia nada. Opción nueva `StableExpansionCompat` (1 por defecto, 0 = ignorarlo); el log indica qué establo encontró (`Stable Expansion: ...`).
+- Probado en juego con Stable Expansion 1.0.x: el burro y la mula pintada se guardan, se recuperan y se conservan al cargar con su aspecto, también por encima del número de huecos del establo original (un segundo burro).
+- `LICENSE.md`: todos los derechos reservados, uso personal permitido; no se puede redistribuir, y las versiones modificadas necesitan el consentimiento del autor.
+
+### Cambiado
+
+- Ensillar el burro o la mula temporal ahora también funciona sin montura principal (por ejemplo, después de venderla): su objeto de caballo pasa a la ranura principal, como hace el juego. Probado: burro, mula y mula pintada.
+
+### Corregido
+
+- Las armas guardadas en la silla seguían viéndose en el burro o la mula después de quitarle la silla. Ahora desaparecen de la vista junto con la silla.
+
+### Limitaciones conocidas
+
+- En el establo, el título de las dos mulas sigue siendo el del burro. El README ahora explica por qué: el establo muestra el nombre del item del catálogo, y cambiarlo solo para las mulas obligaría a enganchar el código de la interfaz del juego.
+- Con Stable Expansion, no está probado desinstalar cualquiera de los dos mods con un burro o una mula en uno de sus huecos extra.
+
 ## v0.8.0 — 2026-11-27
 
 "Quitar silla" y "Ensillar" en el burro y las mulas.

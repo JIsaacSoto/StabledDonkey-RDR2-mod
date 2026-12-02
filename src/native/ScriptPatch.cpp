@@ -110,7 +110,27 @@ namespace StabledDonkey::ScriptPatch
             uint8_t kind;
             uint8_t opcode; // switch: opcode before the count
             uint8_t next;   // switch: load opcode before SWITCH
+            uint8_t flags;  // HIT_*
         };
+
+        // Exact stable kick-out shape: "03 05 02 35 | 37 <donkey> | 0B | 69"
+        // (GET_ENTITY_MODEL native call, PUSH_CONST_U32, IEQ, IAND).
+        constexpr uint8_t HIT_KICK_OUT_SHAPE = 1;
+        constexpr uint8_t KICK_OUT_BEFORE[4] = {0x03, 0x05, 0x02, 0x35};
+        constexpr uint8_t OP_IAND = 0x69;
+        constexpr size_t KICK_OUT_CLUSTER = 3;
+
+        // Stable Expansion (Nexus 10721, closed source) hooks the script VM
+        // and runs its own copies of shop_horse_shop_sp / player_horse /
+        // camp_shadybelle (bytecode embedded in StableExpansion.asi 1.0.x,
+        // validated against the vanilla programs with SHA-256). The copies
+        // run from private memory outside the vanilla program's region, and
+        // the stable copy keeps the vanilla donkey kick-out, which the region
+        // rule below (compare next to the TF_SHOP_HORSE_KICK_OUT_DONKEY
+        // string) never reaches. Read 2026-11-28 from its files and logs;
+        // the compat rule was tested in game on 2026-11-30.
+        bool g_seChecked = false;
+        bool g_seLoaded = false;
 
         struct MarkerHit
         {
@@ -199,7 +219,7 @@ namespace StabledDonkey::ScriptPatch
                     return;
                 }
 
-                Hit hit{reinterpret_cast<uintptr_t>(value), needle, CurrentRegion(job), Raw, 0, 0};
+                Hit hit{reinterpret_cast<uintptr_t>(value), needle, CurrentRegion(job), Raw, 0, 0, 0};
 
                 // Switch layout: [op][u16 count] then count x ([u32 value][s16 jump]).
                 for (int k = 0; k < 3 && hit.kind == Raw; ++k)
@@ -222,7 +242,12 @@ namespace StabledDonkey::ScriptPatch
 
                 if (hit.kind == Raw && value > begin && end - value >= 5 && value[-1] == OP_PUSH_CONST_U32 &&
                     value[4] == OP_IEQ)
+                {
                     hit.kind = Compare;
+                    if (value - 5 >= begin && end - value >= 6 && value[5] == OP_IAND &&
+                        std::memcmp(value - 5, KICK_OUT_BEFORE, sizeof(KICK_OUT_BEFORE)) == 0)
+                        hit.flags |= HIT_KICK_OUT_SHAPE;
+                }
                 job.hits[job.hitCount++] = hit;
             }
         }
@@ -247,10 +272,8 @@ namespace StabledDonkey::ScriptPatch
             }
         }
 
-        bool ScanRegionSafe(ScanJob &job, const MEMORY_BASIC_INFORMATION &info)
+        bool ScanRegionSafe(ScanJob &job, const uint8_t *base, const uint8_t *end)
         {
-            const auto *base = reinterpret_cast<const uint8_t *>(info.BaseAddress);
-            const uint8_t *end = base + info.RegionSize;
             __try
             {
                 ScanHashes(job, base, end, DONKEY);
@@ -301,7 +324,8 @@ namespace StabledDonkey::ScriptPatch
                 if (IsScannable(info) && !containsJob && !tooLarge)
                 {
                     job.currentRegion = 0xFFFF;
-                    if (!ScanRegionSafe(job, info))
+                    const auto *begin = reinterpret_cast<const uint8_t *>(base);
+                    if (!ScanRegionSafe(job, begin, begin + size))
                         ++job.faults;
                     job.bytesScanned += size;
                 }
@@ -689,10 +713,30 @@ namespace StabledDonkey::ScriptPatch
             return result;
         }
 
+        void DetectStableExpansion()
+        {
+            if (g_seChecked)
+                return;
+            g_seChecked = true;
+            const HMODULE module = GetModuleHandleW(L"StableExpansion.asi");
+            const HMODULE runtime = GetModuleHandleW(L"StableExpansionRuntime.asi");
+            g_seLoaded = module != nullptr;
+            if (!g_seLoaded)
+            {
+                Log("Stable Expansion: not loaded (vanilla stable)%s", runtime ? " (its runtime .asi is loaded alone)" : "");
+                return;
+            }
+            Log("Stable Expansion: loaded at %p (runtime %p), StableExpansionCompat=%d (%s)",
+                reinterpret_cast<void *>(module), reinterpret_cast<void *>(runtime),
+                g_config.stableExpansionCompat ? 1 : 0,
+                g_config.stableExpansionCompat ? "kick-out patched in its script copies" : "ignored");
+        }
+
         void ApplyResults()
         {
             ScanJob &job = g_job;
             const std::vector<Hit> hits(job.hits, job.hits + job.hitCount);
+            const bool seCompat = g_seLoaded && g_config.stableExpansionCompat;
 
             // The switch shape confirms that the opcode table is the expected
             // one before any comparison is touched.
@@ -720,12 +764,29 @@ namespace StabledDonkey::ScriptPatch
                 return before || after;
             };
 
+            // Stable Expansion: the kick-out compares of its stable copy, by
+            // their exact shape, three within CLUSTER_BYTES (one per vanilla
+            // check: mount, and the two stable horses), in any region.
+            std::vector<uintptr_t> kickOuts;
+            for (const Hit &hit : hits)
+                if (hit.kind == Compare && (hit.flags & HIT_KICK_OUT_SHAPE))
+                    kickOuts.push_back(hit.address);
+            std::sort(kickOuts.begin(), kickOuts.end());
+            auto inKickOutCluster = [&](uintptr_t address) {
+                size_t neighbours = 0; // ("near" is a Windows.h macro)
+                for (uintptr_t other : kickOuts)
+                    if (other != address && (other > address ? other - address : address - other) <= CLUSTER_BYTES)
+                        ++neighbours;
+                return neighbours + 1 >= KICK_OUT_CLUSTER;
+            };
+
             // First: the main loop below must see our mule switch (a small
             // "mule / painted mule" switch) as patched and leave it alone.
             const MuleMappingResult stableMule =
                 job.includeStableMule ? PatchStableMuleMapping(hits) : MuleMappingResult{};
 
             unsigned patchedSwitch = 0, patchedCompare = 0, patchedMule = 0, muleKeptInStable = 0;
+            unsigned seKickOut = 0;
             for (const Hit &hit : hits)
             {
                 if (hit.value == MANGY_MODEL || IsPatchedSite(hit.address))
@@ -733,10 +794,16 @@ namespace StabledDonkey::ScriptPatch
                 const bool isDonkey = hit.value == DONKEY;
                 const bool allowed = isDonkey ? g_config.patchDonkey : g_config.patchMules;
                 bool shouldPatch = false;
+                bool seRule = false;
                 if (hit.kind == SwitchCase)
                     shouldPatch = hit.opcode == OP_SWITCH && hit.next == OP_LOCAL_U8_LOAD;
                 else if (hit.kind == Compare)
+                {
                     shouldPatch = opcodesConfirmed && inCluster(hit.address) && inShopScript(hit.region);
+                    if (!shouldPatch && seCompat && opcodesConfirmed && isDonkey &&
+                        (hit.flags & HIT_KICK_OUT_SHAPE) && inKickOutCluster(hit.address))
+                        shouldPatch = seRule = true;
+                }
 
                 // Mules have no catalog item (HORSE_MULE does not exist), so a
                 // stabled mule is saved broken. Keep the stable script's mule
@@ -754,8 +821,16 @@ namespace StabledDonkey::ScriptPatch
                     if (!isDonkey)
                         ++patchedMule;
                     g_patched.push_back({hit.address, MarkerFor(hit.value)});
+                    if (seRule)
+                    {
+                        ++seKickOut;
+                        LogBytes("Stable Expansion kick-out patched (script copy)", hit.address);
+                    }
                 }
             }
+            if (g_seLoaded)
+                Log("Stable Expansion: kick-out compares seen=%zu, patched by the compat rule=%u", kickOuts.size(),
+                    seKickOut);
 
             bool foundPlayerHorse = false;
             for (size_t i = 0; i < job.markerCount; ++i)
@@ -837,6 +912,7 @@ namespace StabledDonkey::ScriptPatch
         if (!g_config.patchDonkey && !g_config.patchMules)
             return;
 
+        DetectStableExpansion();
         const ULONGLONG now = GetTickCount64();
         if (g_nextScanAt == 0)
             g_nextScanAt = now + FIRST_SCAN_DELAY_MS;

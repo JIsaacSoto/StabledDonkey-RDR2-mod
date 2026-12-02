@@ -78,6 +78,7 @@ namespace StabledDonkey
         saddlePrompts = ReadBool("SaddlePrompts", saddlePrompts);
         ReadString("SaddleInput", saddleInput);
         saddleTempHorse = ReadBool("SaddleTempHorse", saddleTempHorse);
+        stableExpansionCompat = ReadBool("StableExpansionCompat", stableExpansionCompat);
     }
 
     void Config::LogValues() const
@@ -91,7 +92,7 @@ namespace StabledDonkey
             hideVanillaPromptTypesMule.c_str(), carePromptPriority);
         Log("Config: SuperDonkMode=%d SuperDonkHealth=%d SuperDonkStamina=%d SuperDonkSpeed=%d SuperDonkAcceleration=%d",
             superDonkMode ? 1 : 0, superDonkHealth, superDonkStamina, superDonkSpeed, superDonkAcceleration);
-        Log("Config: SaddlePrompts=%d SaddleInput=%s SaddleTempHorse=%d", saddlePrompts ? 1 : 0, saddleInput.c_str(),
-            saddleTempHorse ? 1 : 0);
+        Log("Config: SaddlePrompts=%d SaddleInput=%s SaddleTempHorse=%d StableExpansionCompat=%d",
+            saddlePrompts ? 1 : 0, saddleInput.c_str(), saddleTempHorse ? 1 : 0, stableExpansionCompat ? 1 : 0);
     }
 }

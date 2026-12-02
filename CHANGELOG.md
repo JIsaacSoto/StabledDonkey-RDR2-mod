@@ -2,6 +2,29 @@
 
 **English** | [Español](CHANGELOG.es.md)
 
+## v1.0.0 — 2026-11-30
+
+Stable Expansion compatibility, the temp horse becomes main also with no main horse, and a license.
+
+### Added
+
+- **Stable Expansion compatibility** ([Nexus 10721](https://www.nexusmods.com/reddeadredemption2/mods/10721)), detected automatically. Stable Expansion runs its own copies of the stable scripts, which still turned the donkey away. When `StableExpansion.asi` is loaded, the mod also removes the donkey check from those copies. With the vanilla stable nothing changes. New option `StableExpansionCompat` (1 by default, 0 = ignore it); the log says which stable was found (`Stable Expansion: ...`).
+- Tested in game with Stable Expansion 1.0.x: the donkey and the painted mule are stored, taken out and kept on load with their appearance, also beyond the vanilla number of stable slots (a second donkey).
+- `LICENSE.md`: all rights reserved, personal use allowed; no redistribution, and modified versions need the author's consent.
+
+### Changed
+
+- Saddling the temp donkey or mule now also works when there is no main horse (for example after selling it): its horse item is moved into the main slot, as the game does. Tested: donkey, mule and painted mule.
+
+### Fixed
+
+- The weapons stowed on the saddle stayed visible on the donkey or mule after removing the saddle. They are now removed from view with the saddle.
+
+### Known limitations
+
+- In the stable, the title of both mules is still the donkey's. The README now explains why: the stable shows the catalog item's name, and changing it only for mules would mean hooking the game's interface code.
+- With Stable Expansion, uninstalling either mod while a donkey or mule is in one of its extra slots is not tested.
+
 ## v0.8.0 — 2026-11-27
 
 Remove Saddle and Saddle on the donkey and the mules.
